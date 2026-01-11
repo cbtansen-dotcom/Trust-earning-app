@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Earning App Pro</title>
+    <style>
+        :root { --primary: #4e54c8; --secondary: #8f94fb; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; margin: 0; display: flex; justify-content: center; min-height: 100vh; }
+        .app-container { width: 100%; max-width: 400px; background: white; height: 100vh; position: relative; display: flex; flex-direction: column; box-shadow: 0 0 20px rgba(0,0,0,0.1); }
+        
+        /* Login Screen */
+        #login-screen { display: flex; flex-direction: column; justify-content: center; align-items: center; height: 100%; text-align: center; padding: 20px; }
+        .btn-google { background: #db4437; color: white; border: none; padding: 12px 25px; border-radius: 5px; font-size: 16px; cursor: pointer; margin-top: 20px; display: flex; align-items: center; gap: 10px; }
+
+        /* Dashboard */
+        #dashboard-screen { display: none; flex-direction: column; height: 100%; }
+        .header { background: linear-gradient(to right, var(--primary), var(--secondary)); color: white; padding: 20px; text-align: center; border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; }
+        .user-info { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+        .balance { font-size: 40px; font-weight: bold; margin-top: 10px; }
+        
+        .content { flex: 1; padding: 15px; overflow-y: auto; }
+        .task-card { background: white; border: 1px solid #eee; padding: 15px; border-radius: 10px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .btn-task { background: var(--primary); color: white; border: none; padding: 8px 15px; border-radius: 20px; cursor: pointer; font-size: 14px; }
+        .btn-task:disabled { background: #ccc; cursor: not-allowed; }
+
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 999; justify-content: center; align-items: center; }
+        .modal-box { background: white; padding: 25px; border-radius: 15px; text-align: center; width: 80%; max-width: 300px; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <div id="login-screen">
+        <h2>Earning Pro</h2>
+        <p>সার্ভার স্ট্যাটাস: <span id="status" style="color:orange">চেক করা হচ্ছে...</span></p>
+        <button class="btn-google" onclick="googleLogin()">Google দিয়ে লগইন করুন</button>
+        <p style="font-size:12px; color:red; margin-top:20px;">সতর্কতা: লোকাল ফাইল হিসেবে ওপেন করলে লগইন কাজ করবে না। Live Server ব্যবহার করুন।</p>
+    </div>
+
+    <div id="dashboard-screen">
+        <div class="header">
+            <div class="user-info">
+                <span id="userName">User</span>
+                <button onclick="logout()" style="background:none; border:none; color:white; cursor:pointer;">Logout</button>
+            </div>
+            <div>আপনার ব্যালেন্স</div>
+            <div class="balance"><span id="userPoints">0</span> ৳</div>
+        </div>
+
+        <div class="content" id="taskList"></div>
+    </div>
+</div>
+
+<div id="modal" class="modal">
+    <div class="modal-box">
+        <h3>ভিডিও লোড হচ্ছে</h3>
+        <p>অপেক্ষা করুন: <span id="timer">15</span> সেকেন্ড</p>
+    </div>
+</div>
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+
+<script>
+    // আপনার কনফিগারেশন
+    const firebaseConfig = {
+      apiKey: "AIzaSyAxy6jT1C4lJl7Bh8Ptn4vtbWSzIpobiTo",
+      authDomain: "earning-24f1f.firebaseapp.com",
+      databaseURL: "https://earning-24f1f-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "earning-24f1f",
+      storageBucket: "earning-24f1f.firebasestorage.app",
+      messagingSenderId: "234390814494",
+      appId: "1:234390814494:web:64afcda30a87f7ed6fd30f"
+    };
+
+    // Firebase ইনিশিয়ালাইজেশন
+    try {
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.database();
+        document.getElementById('status').innerText = "অনলাইন (Ready)";
+        document.getElementById('status').style.color = "green";
+    } catch (e) {
+        document.getElementById('status').innerText = "Error: কনফিগারেশন ভুল";
+        alert("Firebase কানেক্ট হয়নি! কনসোল চেক করুন।");
+    }
+
+    const tasks = [
+        { id: 1, title: "Video Task 1", reward: 10, link: "https://www.google.com" },
+        { id: 2, title: "Video Task 2", reward: 15, link: "YOUR_ADSTERRA_LINK" },
+        { id: 3, title: "Video Task 3", reward: 10, link: "YOUR_ADSTERRA_LINK" },
+        { id: 4, title: "Video Task 4", reward: 20, link: "YOUR_ADSTERRA_LINK" },
+        { id: 5, title: "Video Task 5", reward: 10, link: "YOUR_ADSTERRA_LINK" }
+    ];
+
+    let currentUser = null;
+    const COOLDOWN_TIME = 60000;
+
+    firebase.auth().onAuthStateChanged((user) => {
+        if (user) {
+            currentUser = user;
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('dashboard-screen').style.display = 'flex';
+            document.getElementById('userName').innerText = user.displayName;
+            loadUserData(user.uid);
+        } else {
+            document.getElementById('login-screen').style.display = 'flex';
+            document.getElementById('dashboard-screen').style.display = 'none';
+        }
+    });
+
+    function googleLogin() {
+        if (window.location.protocol === 'file:') {
+            alert("Error: আপনি ফাইলটি সরাসরি ওপেন করেছেন। Google Login কাজ করবে না। দয়া করে VS Code Live Server বা Netlify তে হোস্ট করে ওপেন করুন।");
+            return;
+        }
+        const provider = new firebase.auth.GoogleAuthProvider();
+        firebase.auth().signInWithPopup(provider).catch((error) => {
+            alert("লগইন ফেইল্ড: " + error.message);
+            console.error(error);
+        });
+    }
+
+    function logout() {
+        firebase.auth().signOut();
+    }
+
+    function loadUserData(uid) {
+        const userRef = firebase.database().ref('users/' + uid);
+        userRef.on('value', (snapshot) => {
+            const data = snapshot.val();
+            const points = data ? data.points : 0;
+            document.getElementById('userPoints').innerText = points;
+            renderTasks(data ? data.history : {});
+        }, (error) => {
+            alert("ডাটা লোড হয়নি! Firebase Console > Realtime Database > Rules এ গিয়ে '.read': true, '.write': true করে দিন।");
+        });
+    }
+
+    function renderTasks(history) {
+        const container = document.getElementById('taskList');
+        container.innerHTML = '';
+        const now = Date.now();
+
+        tasks.forEach(task => {
+            let lastClaim = history && history[task.id] ? history[task.id] : 0;
+            let timeDiff = now - lastClaim;
+            let isCooldown = timeDiff < COOLDOWN_TIME;
+            let remaining = Math.ceil((COOLDOWN_TIME - timeDiff) / 1000);
+
+            const div = document.createElement('div');
+            div.className = 'task-card';
+            div.innerHTML = `
+                <div><b>${task.title}</b><br><small>পয়েন্ট: ${task.reward}</small></div>
+                <button id="btn-${task.id}" class="btn-task" onclick="startTask(${task.id})" ${isCooldown ? 'disabled' : ''}>
+                    ${isCooldown ? `অপেক্ষা ${remaining}s` : 'ভিডিও দেখুন'}
+                </button>
+            `;
+            container.appendChild(div);
+        });
+    }
+
+    function startTask(taskId) {
+        const task = tasks.find(t => t.id === taskId);
+        window.open(task.link, '_blank');
+        
+        const modal = document.getElementById('modal');
+        const timerSpan = document.getElementById('timer');
+        modal.style.display = 'flex';
+        let timeLeft = 15;
+        timerSpan.innerText = timeLeft;
+
+        const timer = setInterval(() => {
+            timeLeft--;
+            timerSpan.innerText = timeLeft;
+            if (timeLeft <= 0) {
+                clearInterval(timer);
+                completeTask(task);
+            }
+        }, 1000);
+    }
+
+    function completeTask(task) {
+        document.getElementById('modal').style.display = 'none';
+        const uid = currentUser.uid;
+        const userRef = firebase.database().ref('users/' + uid);
+
+        userRef.get().then((snapshot) => {
+            const data = snapshot.val() || { points: 0 };
+            userRef.update({
+                points: (data.points || 0) + task.reward,
+                [`history/${task.id}`]: firebase.database.ServerValue.TIMESTAMP
+            }).then(() => {
+                alert("পয়েন্ট যোগ হয়েছে!");
+            });
+        });
+    }
+</script>
+
+</body>
+</html>
